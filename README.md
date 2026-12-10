@@ -8,7 +8,8 @@ A powerful 3D procedural starship creator built with React and Three.js. This to
 ## Features
 
 *   **Deep Customization:** Tweak dozens of parameters for every part of the ship, from the primary hull and nacelles to the pylons and impulse engines.
-*   **Procedural Generation:** Create endless variations with a single click using the randomize feature.
+*   **Procedural Generation:** Create coherent ships from proven archetype bases, or refit the current ship with a new look while keeping its shape.
+*   **Adaptive Camera:** Each loaded, generated or refitted ship is framed automatically, and the **Frame Ship** button fits any design at any scale.
 *   **Advanced Texturing:** Apply detailed, customizable procedural textures to your ship's hull, complete with panel lines and emissive windows.
 *   **Real-time 3D Viewport:** See your creation come to life in a dynamic 3D scene with adjustable lighting and environments.
 *   **Orthographic Views:** Utilize top, front, side, and bottom views for precise adjustments.
@@ -20,13 +21,13 @@ A powerful 3D procedural starship creator built with React and Three.js. This to
 1.  **Explore the Controls:** The right-hand panel contains all the parameters for customizing your starship, organized into collapsible sections.
 2.  **Adjust Sliders:** Drag the sliders to modify shapes, sizes, and positions in real-time.
 3.  **Toggle Components:** Enable or disable major ship parts like the engineering hull, nacelles, or connecting neck.
-4.  **Generate Textures:** Go to the "Texture Generation" panel, adjust parameters in "Hull Texturing," and click "Generate Textures" to apply them.
-5.  **Manage Your Designs:** Use the "Ship Management & I/O" section to:
-    *   **Randomize:** Create a new ship from scratch.
-    *   **Load Stock Designs:** Start from a pre-made template.
-    *   **Save/Load:** Store your own creations.
-    *   **Import/Export:** Share your configuration files.
-    *   **Export GLB:** Download the 3D model.
+4.  **Tune Materials:** On the **Design** tab, open **Material Synthesis → Hull Texturing**. Change seeds, windows and colours; textures update automatically.
+5.  **Manage Your Designs:** Open the **System** tab to use:
+    *   **Design Generator:** Create a new ship from a cruiser, explorer, escort or four-nacelle dreadnought base.
+    *   **Refit Current Ship:** Recolour and re-detail the current ship without changing its shape.
+    *   **Stock Designs:** Start from a pre-made template.
+    *   **File Operations:** Import, export JSON, PNG or GLB.
+    *   **Local Database:** Save and load your own creations.
 
 ## Technology Stack
 
