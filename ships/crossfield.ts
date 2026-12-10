@@ -350,8 +350,6 @@ export const crossfieldClassShip: ShipParameters = {
   "pylonLower_midPointOffsetZ": 0,
   "pylonLower_thickness": 0.16,
   "pylonLower_subdivisions": 1,
-  "pylonLower_elbowLength_toggle": false,
-  "pylonLower_elbowLength": 2,
   "nacelle_texture_toggle": true,
   "nacelle_texture_seed": 101,
   "nacelle_texture_scale": 1,
