@@ -258,7 +258,7 @@ export const enterpriseNX01Ship: ShipParameters = {
   "pylon_subdivisions": 1,
   "pylon_elbowLength_toggle": false,
   "pylon_elbowLength": 2,
-  "nacelleLower_toggle": true,
+  "nacelleLower_toggle": false,
   "nacelleLower_y": 13.82,
   "nacelleLower_x": 5.78,
   "nacelleLower_z": 7.94,

@@ -5,8 +5,8 @@ import { Scene } from './components/Scene';
 import { INITIAL_SHIP_PARAMS, PARAM_CONFIG, DEFLECTOR_PARAM_CONFIG } from './constants/shipConstants';
 import { TEXTURE_PARAM_CONFIG } from './constants/textureConstants';
 import { INITIAL_LIGHT_PARAMS, LIGHT_PARAM_CONFIG } from './constants/lightConstants';
-import { STOCK_SHIPS } from './ships';
-import { ShuffleIcon, ArrowDownTrayIcon, ArrowUpTrayIcon, ClipboardDocumentIcon, ClipboardIcon, ArchiveBoxIcon, TrashIcon, XMarkIcon, ArrowUturnLeftIcon, CubeIcon, Squares2X2Icon, SparklesIcon, CameraIcon } from './components/icons';
+import { STOCK_SHIPS, STOCK_SHIP_META, countNacelles } from './ships';
+import { ShuffleIcon, ArrowDownTrayIcon, ArrowUpTrayIcon, ClipboardDocumentIcon, ClipboardIcon, ArchiveBoxIcon, TrashIcon, XMarkIcon, ArrowUturnLeftIcon, CubeIcon, Squares2X2Icon, SparklesIcon, CameraIcon, FocusIcon } from './components/icons';
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { Multiview } from './components/Multiview';
@@ -17,7 +17,7 @@ import { generateEngineeringTextures } from './components/EngineeringTextureGene
 import { generateBridgeTextures } from './components/BridgeTextureGenerator';
 import { generateNeckTextures } from './components/NeckTextureGenerator';
 import { Accordion, Slider, Toggle, ColorPicker, Select } from './components/forms';
-import { Archetype, generateShipParameters } from './randomizer';
+import { Archetype, ARCHETYPE_INFO, generateShipParameters, refitShip } from './randomizer';
 import html2canvas from 'html2canvas';
 
 // --- Visual Components ---
@@ -185,6 +185,7 @@ const App: React.FC = () => {
   const [isMultiviewOpen, setIsMultiviewOpen] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(384); // w-96 = 24rem = 384px
   const [orthoRenderType, setOrthoRenderType] = useState<'shaded' | 'wireframe' | 'blueprint'>('shaded');
+  const [focusSignal, setFocusSignal] = useState(0);
 
 
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
@@ -230,6 +231,9 @@ const App: React.FC = () => {
           } else {
               animationRef.current = null;
               setParams(targetParams);
+              // Refit the camera once the ship has finished morphing, so ships
+              // of every size fill the viewport.
+              setFocusSignal(value => value + 1);
           }
       };
       animationRef.current = requestAnimationFrame(animate);
@@ -628,7 +632,15 @@ const App: React.FC = () => {
   useEffect(() => {
     try {
         const storedDesigns = localStorage.getItem('proceduralStarshipSaves');
-        if (storedDesigns) setSavedDesigns(JSON.parse(storedDesigns));
+        if (!storedDesigns) return;
+        // Older saves can miss parameters added in later versions. Fill them
+        // from the defaults so old designs still load with correct geometry.
+        const parsed = JSON.parse(storedDesigns) as { [name: string]: Partial<ShipParameters> };
+        const normalized: { [name: string]: ShipParameters } = {};
+        Object.entries(parsed).forEach(([name, design]) => {
+            if (design && typeof design === 'object') normalized[name] = { ...INITIAL_SHIP_PARAMS, ...design };
+        });
+        setSavedDesigns(normalized);
     } catch (error) { console.error("Failed to load designs:", error); }
   }, []);
 
@@ -642,15 +654,20 @@ const App: React.FC = () => {
   }, []);
 
   const handleRandomize = useCallback((archetype: Archetype) => {
-      let finalArchetype = archetype;
-      if (archetype === 'Surprise Me!') {
-          const archetypes: Archetype[] = ['Cruiser', 'Explorer', 'Escort', 'Dreadnought'];
-          finalArchetype = archetypes[Math.floor(Math.random() * archetypes.length)];
-      }
-      const newParams = generateShipParameters(finalArchetype, params);
-      setShipName(`Random ${finalArchetype}`);
+      const newParams = generateShipParameters(archetype);
+      setShipName(archetype === 'Surprise Me!' ? 'Random Design' : `Random ${archetype}`);
       animateToParams(newParams);
+  }, [animateToParams]);
+
+  const handleRefit = useCallback(() => {
+      setShipName(prev => {
+          const clean = prev.replace(/\*+$/g, '').replace(/ Refit$/, '');
+          return `${clean} Refit`;
+      });
+      animateToParams(refitShip(params));
   }, [params, animateToParams]);
+
+  const handleFrameShip = useCallback(() => setFocusSignal(value => value + 1), []);
 
   const handleExportJson = useCallback(() => {
     const jsonString = JSON.stringify(params, null, 2);
@@ -748,7 +765,7 @@ const App: React.FC = () => {
       setSavedDesigns(newSavedDesigns); updateLocalStorage(newSavedDesigns); setShipName(designName); setDesignName(''); 
   }, [designName, params, savedDesigns]);
 
-  const handleLoadDesign = useCallback((name: string) => { if (savedDesigns[name]) { setShipName(name); animateToParams(savedDesigns[name]); } }, [savedDesigns, animateToParams]);
+  const handleLoadDesign = useCallback((name: string) => { if (savedDesigns[name]) { setShipName(name); animateToParams({ ...INITIAL_SHIP_PARAMS, ...savedDesigns[name] }); } }, [savedDesigns, animateToParams]);
   const handleLoadStockDesign = (name: string, stockParams: ShipParameters) => { const finalParams = { ...INITIAL_SHIP_PARAMS, ...stockParams }; setShipName(name); animateToParams(finalParams); };
   const handleResetToDefault = () => { setShipName('Galaxy Class'); animateToParams(INITIAL_SHIP_PARAMS); };
   const handleDeleteDesign = useCallback((name: string) => { if (window.confirm(`Delete "${name}"?`)) { const newSavedDesigns = { ...savedDesigns }; delete newSavedDesigns[name]; setSavedDesigns(newSavedDesigns); updateLocalStorage(newSavedDesigns); } }, [savedDesigns]);
@@ -897,7 +914,7 @@ const App: React.FC = () => {
       
       {/* --- Viewport with High-Tech Frame --- */}
       <div ref={viewportRef} className="flex-grow h-1/2 md:h-full relative min-w-0 bg-black">
-        <Scene shipParams={params} shipRef={shipRef} hullMaterial={hullMaterial} saucerMaterial={saucerMaterial} bridgeMaterial={bridgeMaterial} secondaryMaterial={secondaryMaterial} nacelleMaterial={nacelleMaterial} engineeringMaterial={engineeringMaterial} neckMaterial={neckMaterial} lightParams={lightParams} />
+        <Scene shipParams={params} shipRef={shipRef} hullMaterial={hullMaterial} saucerMaterial={saucerMaterial} bridgeMaterial={bridgeMaterial} secondaryMaterial={secondaryMaterial} nacelleMaterial={nacelleMaterial} engineeringMaterial={engineeringMaterial} neckMaterial={neckMaterial} lightParams={lightParams} focusSignal={focusSignal} />
         
         {/* Viewport HUD Frame */}
         <div className="absolute inset-0 pointer-events-none p-4">
@@ -915,10 +932,18 @@ const App: React.FC = () => {
                         <h1 className="text-5xl font-bold tracking-widest text-white uppercase font-orbitron drop-shadow-[0_0_10px_rgba(255,255,255,0.5)]">{shipName.replace('*', '')}</h1>
                         <div className="flex items-center gap-4 mt-1">
                             <span className="bg-accent-blue/20 border border-accent-blue/40 px-2 py-0.5 text-xs font-mono text-accent-glow tracking-[0.2em] uppercase">{params.ship_registry || 'NO REGISTRY'}</span>
+                            <span className="border border-space-light/30 bg-space-dark/40 px-2 py-0.5 text-[10px] font-mono text-mid-gray tracking-[0.2em] uppercase">{countNacelles(params)} NACELLES</span>
                             {shipName.endsWith('*') && <span className="text-[10px] text-red-400 uppercase tracking-widest animate-pulse">● UNSAVED CHANGES</span>}
                         </div>
                     </div>
                 </div>
+            </div>
+
+            {/* Framing Control Bottom Left */}
+            <div className="absolute bottom-10 left-12 pointer-events-auto">
+                <button onClick={handleFrameShip} className="flex items-center gap-2 px-3 py-1.5 border border-accent-blue/40 bg-space-dark/60 hover:bg-accent-blue/20 text-accent-glow text-[10px] font-bold uppercase tracking-widest transition-colors">
+                    <FocusIcon className="w-3.5 h-3.5" /> Frame Ship
+                </button>
             </div>
 
             {/* Decorative Data Lines Bottom Right */}
@@ -1051,17 +1076,19 @@ const App: React.FC = () => {
                     <div className="bg-space-light/5 border border-space-light/20 rounded p-4 relative overflow-hidden">
                          <div className="absolute top-0 right-0 p-1 opacity-20"><ShuffleIcon className="w-12 h-12 text-accent-blue" /></div>
                         <h4 className="text-[10px] font-bold text-accent-blue uppercase tracking-widest mb-3">Design Generator</h4>
-                        <div className="flex gap-2 mb-3">
+                        <div className="flex gap-2 mb-2">
                              <select value={randomizerArchetype} onChange={(e) => setRandomizerArchetype(e.target.value as Archetype)} className="flex-grow bg-space-dark border border-space-light/50 px-3 py-2 text-xs font-mono text-accent-glow focus:outline-none focus:border-accent-blue rounded-none">
-                                <option value="Cruiser">Cruiser Archetype</option>
-                                <option value="Explorer">Explorer Archetype</option>
-                                <option value="Escort">Escort Archetype</option>
-                                <option value="Dreadnought">Dreadnought Archetype</option>
-                                <option value="Surprise Me!">Surprise Me!</option>
+                                {(Object.keys(ARCHETYPE_INFO) as Archetype[]).map(archetype => (
+                                    <option key={archetype} value={archetype}>{archetype === 'Surprise Me!' ? archetype : `${archetype} Archetype`}</option>
+                                ))}
                             </select>
                         </div>
+                        <p className="text-[9px] leading-relaxed font-mono text-mid-gray/70 mb-3">{ARCHETYPE_INFO[randomizerArchetype].blurb}</p>
                          <button onClick={() => handleRandomize(randomizerArchetype)} className="w-full flex items-center justify-center gap-2 bg-accent-blue hover:bg-accent-glow text-white font-bold py-3 px-4 transition-colors shadow-lg shadow-accent-blue/20 uppercase tracking-wider text-xs relative overflow-hidden">
-                            <span className="relative z-10 flex items-center gap-2"><ShuffleIcon className='w-4 h-4'/> Randomize Ship</span>
+                            <span className="relative z-10 flex items-center gap-2"><ShuffleIcon className='w-4 h-4'/> {randomizerArchetype === 'Surprise Me!' ? 'Generate Random Ship' : `Generate ${ARCHETYPE_INFO[randomizerArchetype].label}`}</span>
+                        </button>
+                        <button onClick={handleRefit} className="w-full mt-2 flex items-center justify-center gap-2 bg-space-dark hover:bg-space-light border border-space-light/30 text-light-gray font-bold py-2.5 px-4 transition-colors uppercase tracking-wider text-[10px]">
+                            <SparklesIcon className='w-3.5 h-3.5'/> Refit Current Ship
                         </button>
                         <button onClick={handleResetToDefault} className="w-full mt-2 flex items-center justify-center gap-2 text-mid-gray hover:text-white py-2 text-[10px] uppercase tracking-widest transition-colors">
                             <ArrowUturnLeftIcon className='w-3 h-3'/> Reset to Galaxy Class
@@ -1071,12 +1098,21 @@ const App: React.FC = () => {
                     {/* Stock Ships */}
                     <div className="bg-space-light/5 border border-space-light/20 rounded p-4">
                          <h4 className="text-[10px] font-bold text-accent-blue uppercase tracking-widest mb-3">Stock Designs</h4>
-                         <div className="grid grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1 custom-scrollbar">
-                             {Object.entries(STOCK_SHIPS).map(([name, shipParams]) => (
-                                <button key={name} onClick={() => handleLoadStockDesign(name, shipParams)} className="text-left text-[10px] font-bold uppercase tracking-wide bg-space-dark hover:bg-accent-blue/20 border border-space-light/20 hover:border-accent-blue/50 p-2 transition-all truncate text-mid-gray hover:text-white">
-                                    {name}
+                         <div className="space-y-1 max-h-56 overflow-y-auto pr-1 custom-scrollbar">
+                             {Object.entries(STOCK_SHIPS).map(([name, shipParams]) => {
+                                const meta = STOCK_SHIP_META[name];
+                                return (
+                                <button key={name} title={name} onClick={() => handleLoadStockDesign(name, shipParams)} className="w-full text-left bg-space-dark hover:bg-accent-blue/20 border border-space-light/20 hover:border-accent-blue/50 px-2 py-1.5 transition-all text-mid-gray hover:text-white">
+                                    <span className="flex items-baseline justify-between gap-2">
+                                        <span className="text-[10px] font-bold uppercase tracking-wide truncate">{name}</span>
+                                        <span className="shrink-0 text-[8px] font-mono tracking-wider uppercase text-mid-gray/50">{countNacelles(shipParams)} nacelles</span>
+                                    </span>
+                                    <span className="block mt-0.5 text-[8px] font-mono tracking-wider uppercase text-mid-gray/60 truncate">
+                                        {meta ? `${meta.role} · ${meta.era}` : 'Stock Design'}
+                                    </span>
                                 </button>
-                             ))}
+                                );
+                             })}
                          </div>
                     </div>
 

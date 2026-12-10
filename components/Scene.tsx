@@ -13,6 +13,10 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
+const FRAME_DELAY_MS = 120;
+const FRAME_MARGIN = 0.9;
+const FRAME_PADDING = 1.02;
+
 interface SceneProps {
   shipParams: ShipParameters;
   shipRef: React.RefObject<THREE.Group>;
@@ -24,6 +28,7 @@ interface SceneProps {
   engineeringMaterial: THREE.Material;
   neckMaterial: THREE.Material;
   lightParams: LightParameters;
+  focusSignal: number;
 }
 
 const Effects: React.FC<{ lightParams: LightParameters }> = ({ lightParams }) => {
@@ -54,7 +59,95 @@ const Effects: React.FC<{ lightParams: LightParameters }> = ({ lightParams }) =>
     return null;
 }
 
-const SceneContent: React.FC<SceneProps> = ({ shipParams, shipRef, hullMaterial, secondaryMaterial, saucerMaterial, bridgeMaterial, engineeringMaterial, nacelleMaterial, neckMaterial, lightParams }) => {
+// Fits the camera to the ship after loads, generate and refit so that every
+// hull size fills the viewport. Orbit limits follow the same bounds.
+const CameraFramer: React.FC<{ shipRef: React.RefObject<THREE.Group>; focusSignal: number }> = ({ shipRef, focusSignal }) => {
+    const { camera, controls } = useThree();
+
+    const frameShip = React.useCallback(() => {
+        const ship = shipRef.current;
+        if (!ship) return;
+
+        const bounds = new THREE.Box3().setFromObject(ship);
+        if (bounds.isEmpty()) return;
+
+        const sphere = bounds.getBoundingSphere(new THREE.Sphere());
+        if (!Number.isFinite(sphere.radius) || sphere.radius <= 0) return;
+
+        const perspective = camera as THREE.PerspectiveCamera;
+        const verticalFov = THREE.MathUtils.degToRad(perspective.fov);
+        const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * perspective.aspect);
+
+        const direction = camera.position.clone().sub(sphere.center);
+        if (direction.lengthSq() < 0.0001 || !Number.isFinite(direction.x)) direction.set(0.55, 0.35, 1);
+        direction.normalize();
+
+        // Fit every corner of the ship's box inside the view. This uses the
+        // real silhouette instead of a sphere, so short and long ships alike
+        // fill the frame without clipping.
+        const forward = direction.clone().negate();
+        const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0));
+        if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
+        right.normalize();
+        const viewUp = new THREE.Vector3().crossVectors(right, forward).normalize();
+
+        const tanHalfV = Math.tan(verticalFov / 2) * FRAME_MARGIN;
+        const tanHalfH = Math.tan(horizontalFov / 2) * FRAME_MARGIN;
+        const corner = new THREE.Vector3();
+        let distance = 0;
+
+        for (let ix = 0; ix < 2; ix++) {
+            for (let iy = 0; iy < 2; iy++) {
+                for (let iz = 0; iz < 2; iz++) {
+                    corner.set(
+                        ix ? bounds.max.x : bounds.min.x,
+                        iy ? bounds.max.y : bounds.min.y,
+                        iz ? bounds.max.z : bounds.min.z,
+                    ).sub(sphere.center);
+
+                    const towardCamera = corner.dot(direction);
+                    distance = Math.max(distance, towardCamera + Math.abs(corner.dot(right)) / tanHalfH);
+                    distance = Math.max(distance, towardCamera + Math.abs(corner.dot(viewUp)) / tanHalfV);
+                }
+            }
+        }
+
+        distance = Math.max(distance * FRAME_PADDING, sphere.radius * 0.55);
+
+        camera.position.copy(sphere.center).add(direction.multiplyScalar(distance));
+        camera.lookAt(sphere.center);
+        perspective.near = Math.max(0.1, sphere.radius / 500);
+        perspective.far = Math.max(1000, distance + sphere.radius * 20);
+        perspective.updateProjectionMatrix();
+
+        const orbit = controls as unknown as { target?: THREE.Vector3; minDistance?: number; maxDistance?: number; update?: () => void } | null;
+        if (orbit?.target) {
+            orbit.target.copy(sphere.center);
+            orbit.minDistance = Math.max(2, sphere.radius * 0.35);
+            orbit.maxDistance = Math.max(80, sphere.radius * 16);
+            orbit.update?.();
+        }
+    }, [camera, controls, shipRef]);
+
+    useEffect(() => {
+        if (focusSignal <= 0) return;
+        let frameA = 0;
+        let frameB = 0;
+        // Wait for the morph animation and the geometry rebuild to finish.
+        const timer = window.setTimeout(() => {
+            frameA = requestAnimationFrame(() => { frameB = requestAnimationFrame(frameShip); });
+        }, FRAME_DELAY_MS);
+        return () => {
+            window.clearTimeout(timer);
+            cancelAnimationFrame(frameA);
+            cancelAnimationFrame(frameB);
+        };
+    }, [focusSignal, frameShip]);
+
+    return null;
+};
+
+const SceneContent: React.FC<SceneProps> = ({ shipParams, shipRef, hullMaterial, secondaryMaterial, saucerMaterial, bridgeMaterial, engineeringMaterial, nacelleMaterial, neckMaterial, lightParams, focusSignal }) => {
     const { controls, gl, scene, camera } = useThree();
     const [isInteracting, setIsInteracting] = useState(false);
     const nebulaRef = useRef<THREE.Mesh>(null!);
@@ -165,12 +258,15 @@ const SceneContent: React.FC<SceneProps> = ({ shipParams, shipRef, hullMaterial,
             <Ship shipParams={shipParams} ref={shipRef} material={hullMaterial} secondaryMaterial={secondaryMaterial} nacelleMaterial={nacelleMaterial} saucerMaterial={saucerMaterial} bridgeMaterial={bridgeMaterial} engineeringMaterial={engineeringMaterial} neckMaterial={neckMaterial} />
             
             <OrbitControls 
+            makeDefault
             enableDamping 
             dampingFactor={0.1}
             rotateSpeed={0.5}
             minDistance={10}
             maxDistance={200}
             />
+
+            <CameraFramer shipRef={shipRef} focusSignal={focusSignal} />
             
             <Compass />
 
